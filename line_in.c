@@ -1,0 +1,32 @@
+/* line_in.c - stupid functions
+ *
+ * Copyright (C) 2004 Rik Snel <snel@phys.uu.nl>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; only version 2 of the License, not
+ * any other version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA. 
+ *
+ * $Id: line_in.c 20 2004-08-12 13:44:20Z rsnel $
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include "monopai.h"
+
+void line_in(char *buffer, FILE *fp) {
+	if (!fgets(buffer, 80, fp)) FATAL("read error: %s\n", strerror(errno));
+	if (buffer[strlen(buffer) - 1] != '\n') FATAL("format error\n");
+	buffer[strlen(buffer) - 1] = '\0';
+}
+
