@@ -50,6 +50,8 @@ typedef struct {
 	int level;
 	double reserve;
 	double power;
+	double greed;
+	double demand;
 } knobs_t;
 
 typedef struct {

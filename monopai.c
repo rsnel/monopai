@@ -55,7 +55,8 @@ static void usage(FILE *fp) {
 		"  -a  strategies of the players, separated by commas\n"
 		"      (default: rival,income)\n"
 		"      income:HORIZON:LEVEL:RESERVE or\n"
-		"      rival:HORIZON:LEVEL:RESERVE:POWER sets the knobs\n"
+		"      rival:HORIZON:LEVEL:RESERVE:POWER:GREED:DEMAND\n"
+		"      sets the knobs\n"
 		"  -t  tune the knobs of the strategy after -a (default: rival),\n"
 		"      -g is the number of games per match (default: 4000)\n"
 		"  -n  number of players for -t (even, default: 4)\n"
@@ -101,10 +102,10 @@ static void games_play(int no_games, char *names) {
 	}
 
 	for (i = 0; i < no; i++) 
-		printf("player %d %-22s won %6d (%5.1lf%%)\n", i + 1, 
+		printf("player %d %-26s won %6d (%5.1lf%%)\n", i + 1, 
 				players[i]->name, wins[i], 
 				100.*wins[i]/no_games);
-	printf("undecided after %d rounds        %6d (%5.1lf%%)\n", MAX_ROUNDS,
+	printf("undecided after %d rounds            %6d (%5.1lf%%)\n", MAX_ROUNDS,
 			undecided, 100.*undecided/no_games);
 	if (undecided < no_games) printf("average length %.1lf rounds\n", 
 			rounds/(no_games - undecided));

@@ -34,7 +34,8 @@ void ai_init(visit_t *visits);
 strategy_t *ai_variant(strategy_t*, knobs_t*);
 
 /* a name from strategies, optionally followed by the knobs:
- * income:HORIZON:LEVEL:RESERVE or rival:HORIZON:LEVEL:RESERVE:POWER */
+ * income:HORIZON:LEVEL:RESERVE or
+ * rival:HORIZON:LEVEL:RESERVE:POWER:GREED:DEMAND */
 strategy_t *ai_resolve(char *name);
 
 #endif /* INCLUDE_MONOPAI_AI_H */

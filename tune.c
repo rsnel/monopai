@@ -42,15 +42,20 @@ static double powers[] = { 0.5, 1, 1.5, 2, 3, 4, 6, 8 };
 
 #define LENGTH(a) ((int)(sizeof(a)/sizeof(*(a))))
 
+static double greeds[] = { 1, 2, 4, 8, 16, 32, 64 };
+static double demands[] = { 0, 0.5, 1, 2, 3, 4, 6, 8 };
+
 static struct {
 	char *name;
 	double *values;
 	int no;
-} grid[4] = {
+} grid[6] = {
 	{ "horizon", horizons, LENGTH(horizons) },
 	{ "level", levels, LENGTH(levels) },
 	{ "reserve", reserves, LENGTH(reserves) },
-	{ "power", powers, LENGTH(powers) }
+	{ "power", powers, LENGTH(powers) },
+	{ "greed", greeds, LENGTH(greeds) },
+	{ "demand", demands, LENGTH(demands) }
 };
 
 static double knob_get(knobs_t *k, int i) {
@@ -58,7 +63,9 @@ static double knob_get(knobs_t *k, int i) {
 		case 0: return k->horizon;
 		case 1: return k->level;
 		case 2: return k->reserve;
-		default: return k->power;
+		case 3: return k->power;
+		case 4: return k->greed;
+		default: return k->demand;
 	}
 }
 
@@ -67,7 +74,9 @@ static void knob_set(knobs_t *k, int i, double value) {
 		case 0: k->horizon = value; break;
 		case 1: k->level = value; break;
 		case 2: k->reserve = value; break;
-		default: k->power = value; break;
+		case 3: k->power = value; break;
+		case 4: k->greed = value; break;
+		default: k->demand = value; break;
 	}
 }
 
@@ -149,7 +158,7 @@ void tune(strategy_t *start, int no_pairs, int no_players, int seed) {
 			s = ai_variant(best, &knobs);
 			score = match(s, best, no_pairs, no_players, 
 					&deviation);
-			VERBOSE("%-8s %-22s %5.1lf%% +- %.1lf%%\n",
+			VERBOSE("%-8s %-26s %5.1lf%% +- %.1lf%%\n",
 					grid[i].name, s->name, 100*score, 
 					100*deviation);
 			if (score - 0.5 <= SIGNIFICANT*deviation) continue;

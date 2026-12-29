@@ -41,6 +41,8 @@
 #define RIVAL_LEVEL 4
 #define RIVAL_RESERVE 0 /* times mean + standard deviation of our next turn */
 #define RIVAL_POWER 2 /* how much an advantage helps to win */
+#define RIVAL_GREED 16 /* our part of the profit in the first offer */
+#define RIVAL_DEMAND 2 /* our part of the profit that we insist on */
 
 #define MAX_TRADES 3 /* per turn */
 #define SALARIES 2 /* future income that can be used to build */
@@ -568,8 +570,8 @@ static int rival_bid(game_t *g, int me, int e) {
 
 /* 
  * Look for the trade that improves our chance the most, but the chance of
- * the other must improve too. Cash is used to give both the same relative 
- * improvement. Bit i of refused is set if player i isn't interested.
+ * the other must improve too. Cash is used to make our relative improvement
+ * (its logarithm) greed times that of the other. Bit i of refused is set if player i isn't interested.
  */
 static int rival_propose(game_t *g, int me, int *refused) {
 	knobs_t *knobs = &g->seats[me].strategy->knobs;
@@ -618,7 +620,9 @@ static int rival_propose(game_t *g, int me, int *refused) {
 				y /= chances[other];
 				/* never going to be good for both */
 				if (x <= 1 && y <= 1) break;
-				if (x > y) low = t.cash;
+				if (x > 1 && (y <= 1 || log(x) > 
+						knobs->greed*log(y))) 
+					low = t.cash;
 				else high = t.cash;
 			}
 			if (x <= best || y <= 1.001) continue;
@@ -682,17 +686,21 @@ static void rival_manage(game_t *g, int me) {
 	invest(g, me, g->seats[me].strategy->knobs.reserve*(mean + deviation));
 }
 
+/* it must be good for us, and good enough compared to the other */
 static int rival_accept(game_t *g, int me, trade_t *t) {
 	knobs_t *knobs = &g->seats[me].strategy->knobs;
 	double strengths[MAX_PLAYERS], his, mine;
 	strengths_init(knobs, g, strengths);
 	chances_after_trade(knobs, g, strengths, t, &his, &mine);
-	return mine > chance_to_win(knobs, g, strengths, me);
+	mine /= chance_to_win(knobs, g, strengths, me);
+	his /= chance_to_win(knobs, g, strengths, t->from);
+	return mine > 1 && log(mine) >= knobs->demand*log(his);
 }
 
 static strategy_t rival = { "rival", rival_buy, rival_bid,
 	rival_leave_jail, rival_manage, income_raise, rival_accept,
-	4, { RIVAL_HORIZON, RIVAL_LEVEL, RIVAL_RESERVE, RIVAL_POWER } };
+	6, { RIVAL_HORIZON, RIVAL_LEVEL, RIVAL_RESERVE, RIVAL_POWER, 
+		RIVAL_GREED, RIVAL_DEMAND } };
 
 strategy_t *strategies[] = { &simple, &income, &rival, NULL };
 
@@ -704,9 +712,10 @@ strategy_t *ai_variant(strategy_t *base, knobs_t *knobs) {
 	*s = *base;
 	s->knobs = *knobs;
 	no = strcspn(base->name, ":");
-	if (s->no_knobs == 4) snprintf(name, sizeof(name), "%.*s:%g:%d:%g:%g", 
-			no, base->name, knobs->horizon, knobs->level, 
-			knobs->reserve, knobs->power);
+	if (s->no_knobs == 6) snprintf(name, sizeof(name), 
+			"%.*s:%g:%d:%g:%g:%g:%g", no, base->name, knobs->horizon, knobs->level, 
+			knobs->reserve, knobs->power, knobs->greed, 
+			knobs->demand);
 	else snprintf(name, sizeof(name), "%.*s:%g:%d:%g", no, base->name, 
 			knobs->horizon, knobs->level, knobs->reserve);
 	s->name = strdup(name);
@@ -724,12 +733,13 @@ strategy_t *ai_resolve(char *name) {
 			continue;
 		if (!name[length]) return strategies[i];
 		knobs = strategies[i]->knobs;
-		no = sscanf(name + length, ":%lf:%d:%lf:%lf%c", 
+		no = sscanf(name + length, ":%lf:%d:%lf:%lf:%lf:%lf%c", 
 				&knobs.horizon, &knobs.level, &knobs.reserve, 
-				&knobs.power, &c);
+				&knobs.power, &knobs.greed, &knobs.demand, &c);
 		if (!no || no != strategies[i]->no_knobs || 
 				!(knobs.horizon >= 0) || 
 				!(knobs.reserve >= 0) || !(knobs.power > 0) ||
+				!(knobs.greed > 0) || !(knobs.demand >= 0) ||
 				knobs.level < 1 || knobs.level > 5)
 			FATAL("invalid knobs in %s\n", name);
 		return ai_variant(strategies[i], &knobs);
