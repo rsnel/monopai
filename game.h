@@ -49,6 +49,7 @@ typedef struct {
 	double horizon;
 	int level;
 	double reserve;
+	double power;
 } knobs_t;
 
 typedef struct {
@@ -103,6 +104,7 @@ typedef struct strategy_s {
 	/* accept the trade that is proposed by trade->from? */
 	int (*accept)(game_t*, int me, trade_t*);
 
+	int no_knobs; /* that are used, in the order of knobs_t */
 	knobs_t knobs;
 } strategy_t;
 

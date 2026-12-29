@@ -38,6 +38,7 @@
 static double horizons[] = { 5, 7, 10, 15, 20, 30, 40, 60, 80, 120, 160, 240 };
 static double levels[] = { 1, 2, 3, 4, 5 };
 static double reserves[] = { 0, 0.5, 1, 2, 3, 5, 7, 10, 15, 20, 30 };
+static double powers[] = { 0.5, 1, 1.5, 2, 3, 4, 6, 8 };
 
 #define LENGTH(a) ((int)(sizeof(a)/sizeof(*(a))))
 
@@ -45,20 +46,29 @@ static struct {
 	char *name;
 	double *values;
 	int no;
-} grid[3] = {
+} grid[4] = {
 	{ "horizon", horizons, LENGTH(horizons) },
 	{ "level", levels, LENGTH(levels) },
-	{ "reserve", reserves, LENGTH(reserves) }
+	{ "reserve", reserves, LENGTH(reserves) },
+	{ "power", powers, LENGTH(powers) }
 };
 
 static double knob_get(knobs_t *k, int i) {
-	return i == 0?k->horizon:i == 1?k->level:k->reserve;
+	switch (i) {
+		case 0: return k->horizon;
+		case 1: return k->level;
+		case 2: return k->reserve;
+		default: return k->power;
+	}
 }
 
 static void knob_set(knobs_t *k, int i, double value) {
-	if (i == 0) k->horizon = value;
-	else if (i == 1) k->level = value;
-	else k->reserve = value;
+	switch (i) {
+		case 0: k->horizon = value; break;
+		case 1: k->level = value; break;
+		case 2: k->reserve = value; break;
+		default: k->power = value; break;
+	}
 }
 
 /* every match gets new dice */
@@ -130,15 +140,16 @@ void tune(strategy_t *start, int no_pairs, int no_players, int seed) {
 			best->name, no_players, 2*no_pairs);
 
 	/* stop if none of the knobs can be improved */
-	for (i = 0; unchanged < 3; i = (i + 1)%3) {
+	for (i = 0; unchanged < start->no_knobs; 
+			i = (i + 1)%start->no_knobs) {
 		unchanged++;
 		for (j = 0; j < 4; j++) {
 			knobs = best->knobs;
 			if (!neighbour(&knobs, i, steps[j])) continue;
-			s = ai_income(&knobs);
+			s = ai_variant(best, &knobs);
 			score = match(s, best, no_pairs, no_players, 
 					&deviation);
-			VERBOSE("%-8s %-20s %5.1lf%% +- %.1lf%%\n",
+			VERBOSE("%-8s %-22s %5.1lf%% +- %.1lf%%\n",
 					grid[i].name, s->name, 100*score, 
 					100*deviation);
 			if (score - 0.5 <= SIGNIFICANT*deviation) continue;
@@ -153,7 +164,11 @@ void tune(strategy_t *start, int no_pairs, int no_players, int seed) {
 	/* the scores above are flattered, because we selected them */
 	printf("\nbest: %s, check with new dice:\n", best->name);
 	if (best != start) match_print(best, start, 2*no_pairs, no_players);
-	match_print(best, ai_resolve("simple"), no_pairs, no_players);
-	if (best != start) match_print(start, ai_resolve("simple"), no_pairs, 
-			no_players);
+	for (i = 0; strategies[i]; i++) {
+		/* not against its own kind */
+		if (strategies[i]->accept == best->accept) continue;
+		match_print(best, strategies[i], no_pairs, no_players);
+		if (best != start) match_print(start, strategies[i], no_pairs,
+				no_players);
+	}
 }

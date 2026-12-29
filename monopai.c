@@ -53,10 +53,11 @@ static void usage(FILE *fp) {
 		"      throw doubles first\n"
 		"  -g  play this number of games\n"
 		"  -a  strategies of the players, separated by commas\n"
-		"      (default: income,simple)\n"
-		"      income:HORIZON:LEVEL:RESERVE sets the knobs\n"
-		"  -t  tune the knobs of the income strategy, -g is the number\n"
-		"      of games per match (default: 4000)\n"
+		"      (default: rival,income)\n"
+		"      income:HORIZON:LEVEL:RESERVE or\n"
+		"      rival:HORIZON:LEVEL:RESERVE:POWER sets the knobs\n"
+		"  -t  tune the knobs of the strategy after -a (default: rival),\n"
+		"      -g is the number of games per match (default: 4000)\n"
 		"  -n  number of players for -t (even, default: 4)\n"
 		"  -s  seed of the random generator (default: 1)\n"
 		"  -d  debug, use it with -g 1 to follow a game\n"
@@ -100,10 +101,10 @@ static void games_play(int no_games, char *names) {
 	}
 
 	for (i = 0; i < no; i++) 
-		printf("player %d %-20s won %6d (%5.1lf%%)\n", i + 1, 
+		printf("player %d %-22s won %6d (%5.1lf%%)\n", i + 1, 
 				players[i]->name, wins[i], 
 				100.*wins[i]/no_games);
-	printf("undecided after %d rounds      %6d (%5.1lf%%)\n", MAX_ROUNDS,
+	printf("undecided after %d rounds        %6d (%5.1lf%%)\n", MAX_ROUNDS,
 			undecided, 100.*undecided/no_games);
 	if (undecided < no_games) printf("average length %.1lf rounds\n", 
 			rounds/(no_games - undecided));
@@ -185,9 +186,9 @@ int main(int argc, char **argv) {
 	VERBOSE("equilibrium reached after %d turns\n", turns);
 
 	if (tuning) {
-		strategy_t *s = ai_resolve(names?names:"income");
-		if (strncmp(s->name, "income", 6)) 
-			FATAL("only income can be tuned\n");
+		strategy_t *s = ai_resolve(names?names:"rival");
+		if (!s->no_knobs) 
+			FATAL("%s can't be tuned\n", s->name);
 		ai_init(visits);
 		if (!no_games) no_games = 4000;
 		if (no_games < 4) FATAL("too few games\n");
@@ -196,7 +197,7 @@ int main(int argc, char **argv) {
 	}
 
 	if (no_games) {
-		char def[] = "income,simple";
+		char def[] = "rival,income";
 		srandom(seed);
 		ai_init(visits);
 		games_play(no_games, names?names:def);

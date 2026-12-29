@@ -30,10 +30,11 @@ extern strategy_t *strategies[];
 /* visits is the equilibrium as calculated by turn_equilibrium */
 void ai_init(visit_t *visits);
 
-/* make an income strategy with other knobs */
-strategy_t *ai_income(knobs_t*);
+/* make a variant of a strategy with other knobs */
+strategy_t *ai_variant(strategy_t*, knobs_t*);
 
-/* a name from strategies or income:HORIZON:LEVEL:RESERVE */
+/* a name from strategies, optionally followed by the knobs:
+ * income:HORIZON:LEVEL:RESERVE or rival:HORIZON:LEVEL:RESERVE:POWER */
 strategy_t *ai_resolve(char *name);
 
 #endif /* INCLUDE_MONOPAI_AI_H */

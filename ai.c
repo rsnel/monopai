@@ -21,7 +21,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "monopai.h"
+#include "board.h"
 #include "estate.h"
 #include "money.h"
 #include "turn.h"
@@ -33,18 +35,51 @@
 #define LEVEL 3 /* number of houses we expect to have on a complete group */
 #define RESERVE 0.5 /* number of turns of expected rent to keep in cash */
 
+/* default knobs of the rival strategy, 30 is better than 35 against itself,
+ * but 40 is better against the others */
+#define RIVAL_HORIZON 35
+#define RIVAL_LEVEL 4
+#define RIVAL_RESERVE 0 /* times mean + standard deviation of our next turn */
+#define RIVAL_POWER 2 /* how much an advantage helps to win */
+
 #define MAX_TRADES 3 /* per turn */
+#define SALARIES 2 /* future income that can be used to build */
+#define OFFERS 8 /* better offers that rival considers after a refusal */
 
 /* expected rent per turn of one opponent */
 static double incomes[28][6];
 
+static int group_sizes[10];
+
+/* the same, but only for the next turn, given the field where he is now, and
+ * the expected number of times that he lands there */
+static double next_incomes[43][28][6];
+static double next_landings[43][28];
+
 void ai_init(visit_t *visits) {
-	int i, k, no;
+	int i, j, k, no;
+	for (i = 0; i < 10; i++) group_sizes[i] = game_group_size(i);
 	for (i = 0; i < 28; i++) {
 		no = house_prices[estates[i].type]?6:
 			game_group_size(estates[i].type);
 		for (k = 0; k < no; k++) 
 			incomes[i][k] = money_income(&estates[i], visits, k);
+	}
+
+	for (j = 0; j < 43; j++) {
+		double start[43] = { 0 }, end[43];
+		visit_t next[43];
+		start[j] = 1;
+		turn(start, end, next, 0);
+		for (i = 0; i < 43; i++) if (fields[i].einfo) 
+			next_landings[j][fields[i].einfo - estates] = 
+				next[i].number;
+		for (i = 0; i < 28; i++) {
+			no = house_prices[estates[i].type]?6:
+				group_sizes[estates[i].type];
+			for (k = 0; k < no; k++) next_incomes[j][i][k] =
+				money_income(&estates[i], next, k);
+		}
 	}
 }
 
@@ -82,22 +117,27 @@ static int simple_accept(game_t *g, int me, trade_t *t) {
 }
 
 static strategy_t simple = { "simple", simple_buy, simple_bid,
-	simple_leave_jail, simple_manage, simple_raise, simple_accept };
+	simple_leave_jail, simple_manage, simple_raise, simple_accept, 0 };
 
 /*
  * income: values everything by the rent that it is expected to bring in
  */
 
-/* what one estate brings in now, per turn of one opponent */
-static double income_now(game_t *g, int e) {
+/* what one estate brings in now, per turn of one opponent, table is 
+ * incomes or one of next_incomes */
+static double income_from(game_t *g, int e, double (*table)[6]) {
 	estate_type_t type = estates[e].type;
 	int owner = g->deeds[e].owner, no;
 	if (owner == BANK || g->deeds[e].mortgaged) return 0;
 	no = game_no_owned(g, owner, type);
-	if (!house_prices[type]) return incomes[e][no - 1];
-	if (!g->deeds[e].houses && no == game_group_size(type)) 
-		return 2*incomes[e][0];
-	return incomes[e][g->deeds[e].houses];
+	if (!house_prices[type]) return table[e][no - 1];
+	if (!g->deeds[e].houses && no == group_sizes[type]) 
+		return 2*table[e][0];
+	return table[e][g->deeds[e].houses];
+}
+
+static double income_now(game_t *g, int e) {
+	return income_from(g, e, incomes);
 }
 
 /* expected rent that we have to pay in one turn */
@@ -114,7 +154,7 @@ static double group_value(knobs_t *knobs, game_t *g, int player, estate_type_t t
 	int i, no = game_no_owned(g, player, type), size;
 	double price = 0, rent = 0, value, rounds;
 	if (!no) return 0;
-	size = game_group_size(type);
+	size = group_sizes[type];
 	rounds = knobs->horizon*(g->no_alive - 1);
 
 	for (i = 0; i < 28; i++) {
@@ -178,14 +218,19 @@ static double value_to_me(game_t *g, int me, int e) {
 	return gain(knobs, g, me, e, NOTHING) + max/(g->no_alive - 1);
 }
 
-static int income_buy(game_t *g, int me, int e) {
+/* cash is enough, if necessary after mortgaging */
+static int affordable(game_t *g, int me, int e) {
 	int i, cash = g->seats[me].cash;
 	/* don't sell things if it is not enough anyway */
 	for (i = 0; i < 28; i++) 
 		if (g->deeds[i].owner == me && !g->deeds[i].mortgaged &&
 				!game_group_houses(g, estates[i].type))
 			cash += game_mortgage_value(i);
-	return cash >= estates[e].price && 
+	return cash >= estates[e].price;
+}
+
+static int income_buy(game_t *g, int me, int e) {
+	return affordable(g, me, e) && 
 		value_to_me(g, me, e) >= estates[e].price;
 }
 
@@ -296,15 +341,11 @@ static int propose(game_t *g, int me) {
 	return game_trade(g, &best_t);
 }
 
-static void income_manage(game_t *g, int me) {
+/* lift mortgages and build, as long as there is enough cash */
+static void invest(game_t *g, int me, int reserve) {
 	knobs_t *knobs = &g->seats[me].strategy->knobs;
 	int i, k, best, houses;
 	double max, tmp;
-	int reserve;
-
-	for (k = 0; k < MAX_TRADES && propose(g, me); k++);
-
-	reserve = knobs->reserve*expected_loss(g, me);
 
 	/* complete groups first, because they can be built on */
 	for (k = 1; k >= 0; k--) for (i = 0; i < 28; i++) {
@@ -348,6 +389,13 @@ static void income_manage(game_t *g, int me) {
 	}
 }
 
+static void income_manage(game_t *g, int me) {
+	int k;
+	for (k = 0; k < MAX_TRADES && propose(g, me); k++);
+	invest(g, me, g->seats[me].strategy->knobs.reserve*
+			expected_loss(g, me));
+}
+
 static int income_accept(game_t *g, int me, trade_t *t) {
 	knobs_t *knobs = &g->seats[me].strategy->knobs;
 	double mine = gain(knobs, g, me, t->give, t->get) + t->cash;
@@ -358,35 +406,333 @@ static int income_accept(game_t *g, int me, trade_t *t) {
 
 static strategy_t income = { "income", income_buy, income_bid,
 	income_leave_jail, income_manage, income_raise, income_accept,
-	{ HORIZON, LEVEL, RESERVE } };
+	3, { HORIZON, LEVEL, RESERVE, 1 } };
 
-strategy_t *strategies[] = { &simple, &income, NULL };
+/*
+ * rival: like income, but it looks at what a deal does to its chance to win.
+ * The strength of a player is his cash plus the value of his estates, and
+ * his chance is estimated as strength^power/(sum of all strength^power).
+ */
 
-strategy_t *ai_income(knobs_t *knobs) {
+/* A complete group is only dangerous if the owner can afford to build. So 
+ * his cash (and half of what he can get by mortgaging other estates) is used
+ * to buy houses, on the most expensive groups first, up to knobs->level. */
+static double strength(knobs_t *knobs, game_t *g, int player) {
+	int i, k, type, no[10] = { 0 }, level;
+	double price[10] = { 0 }, rent[10][6] = { { 0 } }, houses[10] = { 0 };
+	double cash = g->seats[player].cash, sum = cash;
+	double budget = cash + SALARIES*go_salary;
+	double rounds = knobs->horizon*(g->no_alive - 1);
+	double value, now, next, part, costs;
+
+	for (i = 0; i < 28; i++) {
+		if (g->deeds[i].owner != player) continue;
+		type = estates[i].type;
+		no[type]++;
+		price[type] += estates[i].price;
+		if (g->deeds[i].mortgaged) 
+			price[type] -= game_unmortgage_price(i);
+		houses[type] += g->deeds[i].houses;
+		for (k = 0; k < 6; k++) rent[type][k] += incomes[i][k];
+	}
+
+	for (type = 0; type < 10; type++) 
+		if (no[type] && (!house_prices[type] || 
+					no[type] < group_sizes[type]))
+			budget += price[type]/4;
+
+	for (type = 9; type >= 0; type--) {
+		if (!no[type]) continue;
+		if (!house_prices[type]) 
+			value = rounds*rent[type][no[type] - 1];
+		else if (no[type] < group_sizes[type]) 
+			value = rounds*rent[type][0];
+		else {
+			/* average number of houses per street, now and later */
+			now = houses[type]/no[type];
+			costs = no[type]*house_prices[type];
+			next = now + budget/costs;
+			if (next > knobs->level) next = knobs->level;
+			if (next < now) next = now;
+			budget -= (next - now)*costs;
+			level = next;
+			if (level > 4) level = 4;
+			part = next - level;
+			value = rounds*((1 - part)*(level?rent[type][level]:
+						2*rent[type][0]) + 
+					part*rent[type][level + 1]) -
+				(next - now)*costs;
+			price[type] += now*costs/2;
+		}
+		sum += value > price[type]?value:price[type];
+	}
+	return sum > 1?sum:1;
+}
+
+static void strengths_init(knobs_t *knobs, game_t *g, double *strengths) {
+	int i;
+	for (i = 0; i < g->no_players; i++) 
+		strengths[i] = g->seats[i].alive?strength(knobs, g, i):0;
+}
+
+/* chance of player to win */
+static double chance_to_win(knobs_t *knobs, game_t *g, double *strengths, 
+		int player) {
+	int i;
+	double sum = 0;
+	for (i = 0; i < g->no_players; i++) 
+		if (g->seats[i].alive) 
+			sum += pow(strengths[i]/strengths[player], 
+					knobs->power);
+	return 1/sum;
+}
+
+/* what if player gets an estate of the bank for this price? */
+static double chance_after_sale(knobs_t *knobs, game_t *g, double *strengths,
+		int me, int player, int e, double price) {
+	double old = strengths[player], chance;
+	int cash = g->seats[player].cash;
+	g->deeds[e].owner = player;
+	g->seats[player].cash -= price;
+	strengths[player] = strength(knobs, g, player);
+	chance = chance_to_win(knobs, g, strengths, me);
+	g->deeds[e].owner = BANK;
+	g->seats[player].cash = cash;
+	strengths[player] = old;
+	return chance;
+}
+
+/* what happens to the chances of both players if they trade? */
+static void chances_after_trade(knobs_t *knobs, game_t *g, double *strengths,
+		trade_t *t, double *from, double *to) {
+	double old_from = strengths[t->from], old_to = strengths[t->to];
+	int cash_from = g->seats[t->from].cash, cash_to = g->seats[t->to].cash;
+
+	if (t->give != NOTHING) g->deeds[t->give].owner = t->to;
+	if (t->get != NOTHING) g->deeds[t->get].owner = t->from;
+	g->seats[t->from].cash -= t->cash;
+	g->seats[t->to].cash += t->cash;
+	strengths[t->from] = strength(knobs, g, t->from);
+	strengths[t->to] = strength(knobs, g, t->to);
+
+	*from = chance_to_win(knobs, g, strengths, t->from);
+	*to = chance_to_win(knobs, g, strengths, t->to);
+
+	if (t->give != NOTHING) g->deeds[t->give].owner = t->from;
+	if (t->get != NOTHING) g->deeds[t->get].owner = t->to;
+	g->seats[t->from].cash = cash_from;
+	g->seats[t->to].cash = cash_to;
+	strengths[t->from] = old_from;
+	strengths[t->to] = old_to;
+}
+
+/* maximum price that we want to pay for an estate of the bank: at that price 
+ * we don't care whether we get it, or the one who benefits most from it */
+static double rival_price(game_t *g, int me, int e) {
+	knobs_t *knobs = &g->seats[me].strategy->knobs;
+	int i, other = -1;
+	double strengths[MAX_PLAYERS], chance, min = 0;
+	double low = 0, high = g->seats[me].cash, price;
+
+	if (high < estates[e].price) high = estates[e].price;
+	strengths_init(knobs, g, strengths);
+	for (i = 0; i < g->no_players; i++) {
+		if (i == me || !g->seats[i].alive) continue;
+		chance = chance_after_sale(knobs, g, strengths, me, i, e, 
+				estates[e].price);
+		if (other != -1 && chance >= min) continue;
+		other = i;
+		min = chance;
+	}
+
+	for (i = 0; i < 14; i++) {
+		price = (low + high)/2;
+		if (chance_after_sale(knobs, g, strengths, me, me, e, price) >=
+				chance_after_sale(knobs, g, strengths, me, 
+					other, e, price)) low = price;
+		else high = price;
+	}
+	return low;
+}
+
+static int rival_buy(game_t *g, int me, int e) {
+	/* rival_price is found by bisection, so almost is good enough */
+	return affordable(g, me, e) && 
+		rival_price(g, me, e) >= estates[e].price*0.99;
+}
+
+static int rival_bid(game_t *g, int me, int e) {
+	double price = rival_price(g, me, e);
+	return price > g->seats[me].cash?g->seats[me].cash:(int)(price + 0.5);
+}
+
+/* 
+ * Look for the trade that improves our chance the most, but the chance of
+ * the other must improve too. Cash is used to give both the same relative 
+ * improvement. Bit i of refused is set if player i isn't interested.
+ */
+static int rival_propose(game_t *g, int me, int *refused) {
+	knobs_t *knobs = &g->seats[me].strategy->knobs;
+	int get, give, other, completes, i;
+	double strengths[MAX_PLAYERS], chances[MAX_PLAYERS];
+	double low, high, x, y, best = 1.001;
+	trade_t t, best_t;
+
+	strengths_init(knobs, g, strengths);
+	for (i = 0; i < g->no_players; i++) 
+		if (g->seats[i].alive)
+			chances[i] = chance_to_win(knobs, g, strengths, i);
+	t.from = me;
+	best_t.to = -1;
+	for (get = 0; get < 28; get++) {
+		other = g->deeds[get].owner;
+		if (other == me || other == BANK) continue;
+		if (*refused & (1 << other)) continue;
+		if (game_group_houses(g, estates[get].type)) continue;
+		completes = game_no_owned(g, me, estates[get].type) + 1 ==
+			game_group_size(estates[get].type);
+		for (give = NOTHING; give < 28; give++) {
+			if (give != NOTHING) {
+				if (g->deeds[give].owner != me) continue;
+				if (estates[give].type == estates[get].type)
+					continue;
+				if (game_group_houses(g, estates[give].type))
+					continue;
+			}
+			if (!completes && (give == NOTHING || 
+					game_no_owned(g, other, 
+						estates[give].type) + 1 !=
+					game_group_size(estates[give].type)))
+				continue;
+			t.to = other;
+			t.get = get;
+			t.give = give;
+
+			low = -g->seats[other].cash;
+			high = g->seats[me].cash;
+			for (i = 0; i < 12; i++) {
+				t.cash = (low + high)/2;
+				chances_after_trade(knobs, g, strengths, &t, 
+						&x, &y);
+				x /= chances[me];
+				y /= chances[other];
+				/* never going to be good for both */
+				if (x <= 1 && y <= 1) break;
+				if (x > y) low = t.cash;
+				else high = t.cash;
+			}
+			if (x <= best || y <= 1.001) continue;
+			best = x;
+			best_t = t;
+		}
+	}
+	if (best_t.to == -1) return 0;
+	if (game_trade(g, &best_t)) return 1;
+
+	/* offer more, but it must remain good for us */
+	high = g->seats[me].cash;
+	for (i = 0; i < OFFERS; i++) {
+		t = best_t;
+		t.cash += (high - best_t.cash)/2;
+		if (t.cash == best_t.cash) break;
+		chances_after_trade(knobs, g, strengths, &t, &x, &y);
+		if (x <= 1.001*chances[me]) {
+			high = t.cash;
+			continue;
+		}
+		best_t = t;
+		if (game_trade(g, &best_t)) return 1;
+	}
+	*refused |= 1 << best_t.to;
+	return 1;
+}
+
+/* mean and standard deviation of the rent that we pay in our next turn, if
+ * we start from field from */
+static double next_loss(game_t *g, int me, int from, double *deviation) {
+	int i;
+	double tmp, sum = 0, sum2 = 0;
+	for (i = 0; i < 28; i++) {
+		if (g->deeds[i].owner == me || next_landings[from][i] == 0)
+			continue;
+		tmp = income_from(g, i, next_incomes[from]);
+		sum += tmp;
+		/* number*rent^2 */
+		sum2 += tmp*tmp/next_landings[from][i];
+	}
+	*deviation = sum2 > sum*sum?sqrt(sum2 - sum*sum):0;
+	return sum;
+}
+
+static int rival_leave_jail(game_t *g, int me) {
+	int i;
+	double deviation;
+	for (i = 0; i < 28; i++) if (g->deeds[i].owner == BANK) return 1;
+	/* what is waiting for us directly after jail? */
+	return next_loss(g, me, board_resolve_bytype(JustVisiting) - fields,
+			&deviation) < (double)go_salary/6.;
+}
+
+static void rival_manage(game_t *g, int me) {
+	int k, refused = 0;
+	double mean, deviation;
+	for (k = 0; k < MAX_TRADES + g->no_players && 
+			rival_propose(g, me, &refused); k++);
+	mean = next_loss(g, me, g->seats[me].location, &deviation);
+	invest(g, me, g->seats[me].strategy->knobs.reserve*(mean + deviation));
+}
+
+static int rival_accept(game_t *g, int me, trade_t *t) {
+	knobs_t *knobs = &g->seats[me].strategy->knobs;
+	double strengths[MAX_PLAYERS], his, mine;
+	strengths_init(knobs, g, strengths);
+	chances_after_trade(knobs, g, strengths, t, &his, &mine);
+	return mine > chance_to_win(knobs, g, strengths, me);
+}
+
+static strategy_t rival = { "rival", rival_buy, rival_bid,
+	rival_leave_jail, rival_manage, income_raise, rival_accept,
+	4, { RIVAL_HORIZON, RIVAL_LEVEL, RIVAL_RESERVE, RIVAL_POWER } };
+
+strategy_t *strategies[] = { &simple, &income, &rival, NULL };
+
+strategy_t *ai_variant(strategy_t *base, knobs_t *knobs) {
 	char name[80];
+	int no;
 	strategy_t *s = malloc(sizeof(*s));
 	if (!s) FATAL("out of memory\n");
-	*s = income;
+	*s = *base;
 	s->knobs = *knobs;
-	snprintf(name, sizeof(name), "income:%g:%d:%g", knobs->horizon,
-			knobs->level, knobs->reserve);
+	no = strcspn(base->name, ":");
+	if (s->no_knobs == 4) snprintf(name, sizeof(name), "%.*s:%g:%d:%g:%g", 
+			no, base->name, knobs->horizon, knobs->level, 
+			knobs->reserve, knobs->power);
+	else snprintf(name, sizeof(name), "%.*s:%g:%d:%g", no, base->name, 
+			knobs->horizon, knobs->level, knobs->reserve);
 	s->name = strdup(name);
 	if (!s->name) FATAL("out of memory\n");
 	return s;
 }
 
 strategy_t *ai_resolve(char *name) {
-	int i;
+	int i, no, length = strcspn(name, ":");
 	knobs_t knobs;
 	char c;
-	for (i = 0; strategies[i]; i++) 
-		if (!strcmp(name, strategies[i]->name)) return strategies[i];
-	if (sscanf(name, "income:%lf:%d:%lf%c", &knobs.horizon, &knobs.level,
-				&knobs.reserve, &c) == 3) {
-		if (!(knobs.horizon >= 0) || !(knobs.reserve >= 0) || 
+	for (i = 0; strategies[i]; i++) {
+		if (strlen(strategies[i]->name) != length || 
+				strncmp(name, strategies[i]->name, length)) 
+			continue;
+		if (!name[length]) return strategies[i];
+		knobs = strategies[i]->knobs;
+		no = sscanf(name + length, ":%lf:%d:%lf:%lf%c", 
+				&knobs.horizon, &knobs.level, &knobs.reserve, 
+				&knobs.power, &c);
+		if (!no || no != strategies[i]->no_knobs || 
+				!(knobs.horizon >= 0) || 
+				!(knobs.reserve >= 0) || !(knobs.power > 0) ||
 				knobs.level < 1 || knobs.level > 5)
 			FATAL("invalid knobs in %s\n", name);
-		return ai_income(&knobs);
+		return ai_variant(strategies[i], &knobs);
 	}
 	FATAL("unknown strategy %s\n", name);
 }
