@@ -36,6 +36,7 @@ typedef struct field_s {
 	double pips; /* sum of probability*(number thrown) */
 	double special; /* part of probability due to PROCEEDTOTYPE */
 	estate_info_t *einfo;
+	int amount; /* of tax */
 	void (*onproceed)(struct field_s*, void*);
 	void (*onreceed)(struct field_s*, void*);
 	void (*onland)(struct field_s*, void*);
@@ -44,6 +45,10 @@ typedef struct field_s {
 } field_t;
 
 extern field_t fields[43];
+
+extern int go_salary;
+extern int start_cash;
+extern int jail_fine;
 
 void board_init(FILE*);
 

@@ -21,7 +21,13 @@
 #ifndef INCLUDE_MONOPAI_MONEY_H
 #define INCLUDE_MONOPAI_MONEY_H
 
+#include "estate.h"
 #include "turn.h"
+
+/* expected rent of an estate per turn of one opponent, level is the number
+ * of houses (5 is a hotel) for streets and the number of owned estates of
+ * the same type minus one for the others */
+double money_income(estate_info_t*, visit_t*, int level);
 
 /* expected rent per turn of one opponent */
 void money_print_estates(visit_t*);

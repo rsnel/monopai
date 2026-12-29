@@ -25,8 +25,15 @@
 
 #include "mission.h"
 
+/* cards that are about money have no mission (type None) */
+typedef enum { NoMoney, Receive, Pay, ReceiveEach, PayEach, Repairs,
+	JailFree } money_type_t;
+
 typedef struct {
 	mission_t mission;
+	money_type_t money;
+	int amount; /* per house in case of Repairs */
+	int hotel;
 } cclike_t;
 
 extern cclike_t chances[MAX_CCLIKES];

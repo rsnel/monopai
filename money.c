@@ -63,6 +63,13 @@ static double income(estate_info_t *e, visit_t *v, int level) {
 	}
 }
 
+double money_income(estate_info_t *e, visit_t *visits, int level) {
+	int i;
+	for (i = 0; i < 43; i++) 
+		if (fields[i].einfo == e) return income(e, &visits[i], level);
+	FATAL("estate is not on the board\n");
+}
+
 void money_print_estates(visit_t *visits) {
 	int i, k;
 	printf("expected rent per turn of one opponent, with 0-4 houses and "

@@ -29,6 +29,10 @@
 
 field_t fields[43];
 
+int go_salary;
+int start_cash;
+int jail_fine;
+
 field_type_t default_types[43] = {
 	Go, Estate, CChest, Estate, Tax,
 	Estate, Estate, Chance, Estate, Estate,
@@ -86,6 +90,19 @@ static void add_name(field_t *f, field_type_t type, estate_type_t etype,
 	char *money;
 	line_in(f->name, fp);
 	f->type = type;
+	f->amount = 0;
+	if (type == Go || type == Tax) {
+		money = strchr(f->name, ',');
+		if (!money) FATAL("format error\n");
+		*money = '\0';
+		money++;
+		if (type == Go) {
+			if (sscanf(money, "%d,%d,%d", &go_salary, &start_cash,
+						&jail_fine) != 3)
+				FATAL("format error\n");
+		} else if (sscanf(money, "%d", &f->amount) != 1)
+			FATAL("format error\n");
+	}
 	if (type == Estate) {
 		f->einfo = &estates[(*eno)++];
 		f->einfo->next = NULL;

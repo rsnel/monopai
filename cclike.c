@@ -42,6 +42,9 @@ static void parse(cclike_t *c, FILE *fp) {
 	int tmp;
 	line_in(buffer, fp);
 
+	c->money = NoMoney;
+	c->amount = c->hotel = 0;
+
 	if (!strncmp(buffer, "PROCEEDTO ", 10)) {
 		c->mission.spec.to = board_resolve(buffer + 10);
 		c->mission.type = ProceedTo;
@@ -59,6 +62,25 @@ static void parse(cclike_t *c, FILE *fp) {
 	} else if (!strncmp(buffer, "DIRECTLYTO ", 11)) {
 		c->mission.spec.to = board_resolve(buffer + 11);
 		c->mission.type = DirectTo;
+	} else if (sscanf(buffer, "RECEIVE %d", &c->amount) == 1) {
+		c->money = Receive;
+		c->mission.type = None;
+	} else if (sscanf(buffer, "PAY %d", &c->amount) == 1) {
+		c->money = Pay;
+		c->mission.type = None;
+	} else if (sscanf(buffer, "RECEIVEEACH %d", &c->amount) == 1) {
+		c->money = ReceiveEach;
+		c->mission.type = None;
+	} else if (sscanf(buffer, "PAYEACH %d", &c->amount) == 1) {
+		c->money = PayEach;
+		c->mission.type = None;
+	} else if (sscanf(buffer, "REPAIRS %d %d", &c->amount, 
+				&c->hotel) == 2) {
+		c->money = Repairs;
+		c->mission.type = None;
+	} else if (!strcmp(buffer, "JAILFREE")) {
+		c->money = JailFree;
+		c->mission.type = None;
 	} else if (!strncmp(buffer, "NOP", 3)) {
 		c->mission.type = None;
 	} else FATAL("format error\n");
