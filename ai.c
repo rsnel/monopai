@@ -35,8 +35,8 @@
 #define LEVEL 3 /* number of houses we expect to have on a complete group */
 #define RESERVE 0.5 /* number of turns of expected rent to keep in cash */
 
-/* default knobs of the rival strategy, 30 is better than 35 against itself,
- * but 40 is better against the others */
+/* default knobs of the rival strategy. Tuning against itself (monopai -t)
+ * finds a horizon of 20, but that is much worse against the others. */
 #define RIVAL_HORIZON 35
 #define RIVAL_LEVEL 4
 #define RIVAL_RESERVE 0 /* times mean + standard deviation of our next turn */
