@@ -25,34 +25,74 @@
 #include <unistd.h>
 #include "monopai.h"
 #include "board.h"
-#include "mission.h"
-#include "player.h"
 #include "cclike.h"
-#include "roll.h"
 #include "line_in.h"
+#include "turn.h"
+#include "money.h"
 
 int debug = 0, quiet = 0;
 
 char game[80];
 
-double probs[41][41];
-double dice_eq[41][41];
-double dice_neq[41][41];
-double dice_eqj[41][41];
+double start[43];
+double equi[43];
+visit_t visits[43];
 
-double equi[41];
-double out[41];
-double test0[41];
-double test1[41];
-double test2[41];
+static void usage(FILE *fp) {
+	fprintf(fp, "usage: monopai [-1dhpq] [BOARD]\n\n"
+		"BOARD is a file with a board definition (default: original)\n"
+		"  -1  only show the first turn, starting from the first field\n"
+		"  -p  pay to leave jail immediately, instead of trying to\n"
+		"      throw doubles first\n"
+		"  -d  debug\n"
+		"  -q  quiet\n"
+		"  -h  this help\n");
+}
+
+static void fields_print(double *end) {
+	int i;
+	printf("probability to end a turn on a field, and the expected number "
+			"of times\nthat it is landed on per turn\n");
+	for (i = 0; i < 43; i++) 
+		printf("%.9lf %.9lf %s\n", end[i], visits[i].number, 
+				fields[i].name);
+}
 
 int main(int argc, char **argv) {
 	FILE *fp;
-	player_t p;
-	int i, j, k;
+	char *filename = "original";
+	int c, turns, first = 0, pay = 0;
 
-	fp = fopen("original", "r");
-	if (!fp) FATAL("error: %s\n", strerror(errno));
+	while ((c = getopt(argc, argv, "1dhpq")) != -1) {
+		switch (c) {
+			case '1':
+				first = 1;
+				break;
+			case 'd':
+				debug = 1;
+				break;
+			case 'h':
+				usage(stdout);
+				exit(0);
+			case 'p':
+				pay = 1;
+				break;
+			case 'q':
+				quiet = 1;
+				break;
+			default:
+				usage(stderr);
+				exit(1);
+		}
+	}
+	if (argc - optind > 1) {
+		usage(stderr);
+		exit(1);
+	}
+	if (optind < argc) filename = argv[optind];
+
+	fp = fopen(filename, "r");
+	if (!fp) FATAL("unable to open %s: %s\n", filename, strerror(errno));
 	line_in(game, fp);
 	VERBOSE("reading definitions for '%s'\n", game);
 	estate_init(fp);
@@ -61,110 +101,20 @@ int main(int argc, char **argv) {
 	cchest_init(fp);
 	fclose(fp);
 
-	p.probability = 1;
-
-	for (j = 0; j < 43; j++) {
-		board_prob_init();
-		directly(&p, &fields[j]);
-		p.probability = 5./6.;
-		roll_neq(&p);
-		p.probability = 1./6.;
-		roll_eq(&p);
-		equi[j] = j==0;
-
-		for (i = 0; i < 43; i++) {
-#if 0
-			fprintf(stderr, "%.9lf", fields[i].probability);
-			field_print(&fields[i]);
-			fprintf(stderr, "\n");
-#endif
-			probs[j][i] = fields[i].probability;
-		}
-		proceed(&p);
+	if (first) {
+		start[0] = 1;
+		turn(start, equi, visits, pay);
+		fields_print(equi);
+		exit(0);
 	}
 
-	for (i = 0; i < 43; i++) {
-		board_prob_init();
-		directly(&p, &fields[i]);
-		p.probability = 1./6.;
-		roll_eq(&p);
-		for (j = 0; j < 43; j++) 
-			dice_eq[j][i] = fields[j].probability;
-	}
-
-	for (i = 0; i < 43; i++) {
-		board_prob_init();
-		directly(&p, &fields[i]);
-		p.probability = 1./6.;
-		accomplish_jail(&p);
-		for (j = 0; j < 43; j++)
-			dice_eqj[j][i] = fields[j].probability;
-	}
-
-	for (i = 0; i < 40; i++) {
-		board_prob_init();
-		directly(&p, &fields[i]);
-		p.probability = 5./6.;
-		roll_neq(&p);
-		for (j = 0; j < 41; j++) 
-			dice_neq[j][i] = fields[j].probability;
-	}
-
-	board_prob_init();
-	directly(&p, &fields[40]);
-	p.probability = 5./6.;
-	accomplish_jail(&p);
-	for (j = 0; j < 41; j++) 
-		dice_neq[j][40] = fields[j].probability;
-
-	for (k = 0; k < 1; k++) {
-		for (i = 0; i < 43; i++) {
-			out[i] = 0;
-			for (j = 0; j < 41; j++) 
-				out[i] += probs[j][i]*equi[j];
-		}
-		for (i = 0; i < 43; i++) {
-			equi[i] = out[i];
-		}
-//		fprintf(stderr, "\r%.9lf", equi[0]);
-//		usleep(10000);
-	}
-
-	for (i = 0; i < 43; i++) {
-		test0[i] = dice_neq[i][0];
-		test1[i] = dice_eq[i][0];
-		test2[i] = 0;
-	}
-	test0[40] += test1[40];
-	test1[40] = 0;
-
-	for (i = 0; i < 43; i++) {
-		for (j = 0; j < 43; j++) {
-			test0[i] += dice_neq[i][j]*test1[j];
-		}
-	}
-
-	for (i = 0; i < 43; i++) {
-		for (j = 0; j < 43; j++) {
-			test2[i] += dice_eq[i][j]*test1[j];
-		}
-	}
-	test0[40] += test2[40];
-	test2[40] = 0;
-
-	for (i = 0; i < 43; i++) {
-		//if (fields[i].type != Estate) continue;
-		printf("%.9lf %.9lf %.9lf %s\n", test0[i], test1[i], test2[i], fields[i].name);
-	}
-
-#if 0
-	for (i = 0; i < 43; i++) {
-		//if (fields[i].type != Estate) continue;
-		printf("%.9lf %s (%s)\n", dice_eqj[i][10], fields[i].name, estates[fields[i].einfo.type]);
-	}
-#endif
+	turns = turn_equilibrium(equi, visits, pay);
+	VERBOSE("equilibrium reached after %d turns\n", turns);
+	fields_print(equi);
+	printf("\n");
+	money_print_estates(visits);
+	printf("\n");
+	money_print_groups(visits);
 
 	exit(0);
 }
-
-

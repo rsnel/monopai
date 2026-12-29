@@ -26,6 +26,8 @@
 typedef struct {
 	field_t *location;
 	double probability;
+	int pips; /* number thrown to get here */
+	int special; /* moved by a PROCEEDTOTYPE card */
 } player_t;
 
 void proceed(player_t*);

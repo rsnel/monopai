@@ -133,7 +133,11 @@ void board_init(FILE *fp) {
 
 void board_prob_init() {
 	int i;
-	for (i = 0; i < 43; i++) fields[i].probability = 0;
+	for (i = 0; i < 43; i++) {
+		fields[i].probability = 0;
+		fields[i].pips = 0;
+		fields[i].special = 0;
+	}
 }
 
 field_t *board_resolve(char *name) {

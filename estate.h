@@ -55,6 +55,9 @@ typedef struct estate_info_s {
 
 extern char estate_type_names[10][128];
 
+/* price of one house, 0 if it is not possible to build */
+extern int house_prices[10];
+
 extern estate_info_t estates[28];
 
 void estate_init(FILE*);

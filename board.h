@@ -33,6 +33,8 @@ typedef struct field_s {
 	struct field_s *next;
 	field_type_t type;
 	double probability;
+	double pips; /* sum of probability*(number thrown) */
+	double special; /* part of probability due to PROCEEDTOTYPE */
 	estate_info_t *einfo;
 	void (*onproceed)(struct field_s*, void*);
 	void (*onreceed)(struct field_s*, void*);

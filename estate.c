@@ -18,6 +18,7 @@
  *
  * $Id: estate.c 20 2004-08-12 13:44:20Z rsnel $
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "monopai.h"
@@ -26,12 +27,25 @@
 
 char estate_type_names[10][128];
 
+int house_prices[10];
+
 estate_info_t estates[28];
 
 void estate_init(FILE *fp) {
 	int i;
-	for (i = 0; i < 10; i++)
+	char *money;
+	for (i = 0; i < 10; i++) {
 		line_in(estate_type_names[i], fp);
+		house_prices[i] = 0;
+		if (i == Station || i == Utility) continue;
+		money = strchr(estate_type_names[i], ',');
+		if (!money) FATAL("format error\n");
+		*money = '\0';
+		money++;
+		if (sscanf(money, "%d", &house_prices[i]) != 1 ||
+				house_prices[i] <= 0)
+			FATAL("format error\n");
+	}
 }
 
 estate_type_t estate_resolve(char *type) {

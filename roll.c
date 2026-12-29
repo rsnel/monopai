@@ -40,6 +40,7 @@ void roll_neq(player_t *start) {
 		m.spec.by = i + 3;
 		memcpy(&p, start, sizeof(p));
 		p.probability *= steiner_neq[i];
+		p.pips = m.spec.by;
 		accomplish(&p, &m);
 	}
 }
@@ -53,6 +54,7 @@ void roll_eq(player_t *start) {
 		m.spec.by = 2*(i + 1);
 		memcpy(&p, start, sizeof(p));
 		p.probability *= 1./6.;
+		p.pips = m.spec.by;
 		accomplish(&p, &m);
 	}
 }

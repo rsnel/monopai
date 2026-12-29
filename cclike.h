@@ -31,11 +31,11 @@ typedef struct {
 
 extern cclike_t chances[MAX_CCLIKES];
 extern int no_chances;
-double chance_prob;
+extern double chance_prob;
 
 extern cclike_t cchests[MAX_CCLIKES];
 extern int no_cchests;
-double cchest_prob;
+extern double cchest_prob;
 
 void chance_init(FILE*);
 

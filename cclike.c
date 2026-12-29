@@ -31,9 +31,11 @@
 
 cclike_t chances[MAX_CCLIKES];
 int no_chances;
+double chance_prob;
 
 cclike_t cchests[MAX_CCLIKES];
 int no_cchests;
+double cchest_prob;
 
 static void parse(cclike_t *c, FILE *fp) {
 	char buffer[256];

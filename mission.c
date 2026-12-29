@@ -61,6 +61,7 @@ void accomplish(player_t *p, mission_t *m) {
 			break;
 		case ProceedToType:
 			proceedtotype(p, m->spec.totype);
+			p->special = 1;
 			break;
 		case RecedeTo:
 			recedeto(p, m->spec.to);
@@ -85,6 +86,8 @@ void accomplish(player_t *p, mission_t *m) {
 		case Jail3:
 		case JustVisiting:
 			p->location->probability += p->probability;
+			if (p->special) p->location->special += p->probability;
+			else p->location->pips += p->probability*p->pips;
 			break;
 		case Chance:
 			chance(p);
