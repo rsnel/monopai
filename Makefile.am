@@ -2,4 +2,5 @@
 noinst_PROGRAMS = monopai
 monopai_SOURCES = monopai.c board.c cclike.c mission.c player.c roll.c \
 		  line_in.c estate.c turn.c money.c \
-		  game.c ai.c
+		  game.c ai.c tune.c
+monopai_LDADD = -lm

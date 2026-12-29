@@ -546,7 +546,32 @@ static void turn_play(game_t *g, int me) {
 	}
 }
 
-int game_play(game_t *g, strategy_t **strategies, int no_players) {
+int game_worth(game_t *g, int player) {
+	int i, worth = g->seats[player].cash;
+	for (i = 0; i < 28; i++) {
+		if (g->deeds[i].owner != player) continue;
+		worth += g->deeds[i].mortgaged?game_mortgage_value(i):
+			estates[i].price;
+		worth += g->deeds[i].houses*house_prices[estates[i].type];
+	}
+	return worth;
+}
+
+int game_richest(game_t *g) {
+	int i, worth, max = -1, richest = -1;
+	for (i = 0; i < g->no_players; i++) {
+		if (!g->seats[i].alive) continue;
+		worth = game_worth(g, i);
+		if (worth == max) richest = -1;
+		if (worth <= max) continue;
+		max = worth;
+		richest = i;
+	}
+	return richest;
+}
+
+int game_play(game_t *g, strategy_t **strategies, int no_players, 
+		int max_rounds) {
 	int i;
 	assert(no_players >= 2 && no_players <= MAX_PLAYERS);
 	memset(g, 0, sizeof(*g));
@@ -562,7 +587,7 @@ int game_play(game_t *g, strategy_t **strategies, int no_players) {
 	deck_init(&g->chance, chances, no_chances);
 	deck_init(&g->cchest, cchests, no_cchests);
 
-	for (g->round = 1; g->round <= MAX_ROUNDS; g->round++) {
+	for (g->round = 1; g->round <= max_rounds; g->round++) {
 		for (i = 0; i < no_players; i++) {
 			if (g->seats[i].alive) turn_play(g, i);
 			if (g->no_alive == 1) break;

@@ -44,6 +44,13 @@ typedef struct {
 
 struct strategy_s;
 
+/* parameters of a strategy, see ai.c */
+typedef struct {
+	double horizon;
+	int level;
+	double reserve;
+} knobs_t;
+
 typedef struct {
 	struct strategy_s *strategy;
 	int alive;
@@ -95,6 +102,8 @@ typedef struct strategy_s {
 
 	/* accept the trade that is proposed by trade->from? */
 	int (*accept)(game_t*, int me, trade_t*);
+
+	knobs_t knobs;
 } strategy_t;
 
 /* things that a strategy can do */
@@ -121,7 +130,14 @@ int game_mortgage_value(int estate);
 
 int game_unmortgage_price(int estate);
 
-/* returns the number of the winner, or -1 after MAX_ROUNDS */
-int game_play(game_t*, strategy_t **strategies, int no_players);
+/* cash, estates (half the price if mortgaged) and buildings */
+int game_worth(game_t*, int player);
+
+/* the richest player, or -1 if there is more than one */
+int game_richest(game_t*);
+
+/* returns the number of the winner, or -1 after max_rounds */
+int game_play(game_t*, strategy_t **strategies, int no_players, 
+		int max_rounds);
 
 #endif /* INCLUDE_MONOPAI_GAME_H */

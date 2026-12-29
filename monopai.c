@@ -31,6 +31,7 @@
 #include "money.h"
 #include "game.h"
 #include "ai.h"
+#include "tune.h"
 
 int debug = 0, quiet = 0;
 
@@ -43,7 +44,9 @@ visit_t visits[43];
 static void usage(FILE *fp) {
 	int i;
 	fprintf(fp, "usage: monopai [-1dhpq] [-g GAMES [-a STRATEGIES] [-s SEED]] "
-		"[BOARD]\n\n"
+		"[BOARD]\n"
+		"       monopai -t [-n PLAYERS] [-g GAMES] [-a START] "
+		"[-s SEED] [BOARD]\n\n"
 		"BOARD is a file with a board definition (default: original)\n"
 		"  -1  only show the first turn, starting from the first field\n"
 		"  -p  pay to leave jail immediately, instead of trying to\n"
@@ -51,6 +54,10 @@ static void usage(FILE *fp) {
 		"  -g  play this number of games\n"
 		"  -a  strategies of the players, separated by commas\n"
 		"      (default: income,simple)\n"
+		"      income:HORIZON:LEVEL:RESERVE sets the knobs\n"
+		"  -t  tune the knobs of the income strategy, -g is the number\n"
+		"      of games per match (default: 4000)\n"
+		"  -n  number of players for -t (even, default: 4)\n"
 		"  -s  seed of the random generator (default: 1)\n"
 		"  -d  debug, use it with -g 1 to follow a game\n"
 		"  -q  quiet\n"
@@ -84,7 +91,7 @@ static void games_play(int no_games, char *names) {
 
 	for (k = 0; k < no_games; k++) {
 		for (i = 0; i < no; i++) seats[i] = players[(i + k)%no];
-		winner = game_play(&g, seats, no);
+		winner = game_play(&g, seats, no, MAX_ROUNDS);
 		if (winner == -1) undecided++;
 		else {
 			wins[(winner + k)%no]++;
@@ -93,10 +100,10 @@ static void games_play(int no_games, char *names) {
 	}
 
 	for (i = 0; i < no; i++) 
-		printf("player %d %-10s won %6d (%5.1lf%%)\n", i + 1, 
+		printf("player %d %-20s won %6d (%5.1lf%%)\n", i + 1, 
 				players[i]->name, wins[i], 
 				100.*wins[i]/no_games);
-	printf("undecided after %d rounds %6d (%5.1lf%%)\n", MAX_ROUNDS,
+	printf("undecided after %d rounds      %6d (%5.1lf%%)\n", MAX_ROUNDS,
 			undecided, 100.*undecided/no_games);
 	if (undecided < no_games) printf("average length %.1lf rounds\n", 
 			rounds/(no_games - undecided));
@@ -107,9 +114,9 @@ int main(int argc, char **argv) {
 	char *filename = "original";
 	char *names = NULL;
 	int c, turns, first = 0, pay = 0;
-	int no_games = 0, seed = 1;
+	int no_games = 0, seed = 1, tuning = 0, no_players = 4;
 
-	while ((c = getopt(argc, argv, "1a:dg:hpqs:")) != -1) {
+	while ((c = getopt(argc, argv, "1a:dg:hn:pqs:t")) != -1) {
 		switch (c) {
 			case '1':
 				first = 1;
@@ -128,6 +135,12 @@ int main(int argc, char **argv) {
 			case 'h':
 				usage(stdout);
 				exit(0);
+			case 'n':
+				no_players = atoi(optarg);
+				if (no_players < 2 || no_players%2 || 
+						no_players > MAX_PLAYERS)
+					FATAL("invalid number of players\n");
+				break;
 			case 'p':
 				pay = 1;
 				break;
@@ -136,6 +149,9 @@ int main(int argc, char **argv) {
 				break;
 			case 's':
 				seed = atoi(optarg);
+				break;
+			case 't':
+				tuning = 1;
 				break;
 			default:
 				usage(stderr);
@@ -167,6 +183,17 @@ int main(int argc, char **argv) {
 
 	turns = turn_equilibrium(equi, visits, pay);
 	VERBOSE("equilibrium reached after %d turns\n", turns);
+
+	if (tuning) {
+		strategy_t *s = ai_resolve(names?names:"income");
+		if (strncmp(s->name, "income", 6)) 
+			FATAL("only income can be tuned\n");
+		ai_init(visits);
+		if (!no_games) no_games = 4000;
+		if (no_games < 4) FATAL("too few games\n");
+		tune(s, no_games/2, no_players, seed);
+		exit(0);
+	}
 
 	if (no_games) {
 		char def[] = "income,simple";
